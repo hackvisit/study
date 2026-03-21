@@ -4,14 +4,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host",
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
     "build-only": "vite build",
     "type-check": "vue-tsc --build",
-    "format": "prettier --write --experimental-cli src/"
+    "format": "prettier --write --experimental-cli src/",
+    "manifest": "node ./scripts/generate-manifest.mjs"
   },
   "dependencies": {
+    "cesium": "^1.139.0",
+    "vite-plugin-cesium": "^1.2.23",
     "vue": "^3.5.29"
   },
   "devDependencies": {

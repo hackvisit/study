@@ -1,0 +1,277 @@
+<template>
+    <div id="earth" :style="{'margin': '0 auto',
+     'width': '100%', 
+     'height': windowHeight}
+     "></div>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue';
+import {
+    Ion,
+    Viewer,
+    UrlTemplateImageryProvider,
+    Cartesian3,
+    HeadingPitchRoll,
+    Transforms,
+    Math as CesiumMath,
+    Color,
+    HorizontalOrigin,
+    VerticalOrigin,
+    SceneMode,
+    JulianDate,
+    ClockRange,
+    ClockStep,
+    TimeInterval,
+    TimeIntervalCollection,
+    SampledPositionProperty,
+    Cartesian2,
+    CallbackProperty
+} from 'cesium';
+import "cesium/Build/Cesium/Widgets/widgets.css";
+
+Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJkYzgxZTMxMy0zZGY1LTRiMmMtYjVlZC1lNTYwNmE1YjQxMDQiLCJpZCI6MTgwMzg4LCJpYXQiOjE3Mzc0NTEzNTl9.aSha003T-JUXZEXChQSAV-ZzKDoF5Be-J52qLqH3XYI';
+window.CESIUM_BASE_URL = '/cesium/';
+
+const windowHeight = ref(window.innerHeight + 'px');
+
+onMounted(async () => {
+    // 1) 创建 Cesium Viewer，并添加底图
+    const viewer = new Viewer('earth', {
+        imageryProvider: false,
+        baseLayerPicker: false,
+        sceneMode: SceneMode.SCENE2D,
+        homeButton: false,
+        navigationHelpButton: false,
+        sceneModePicker: false,
+        fullscreenButton: false,
+        geocoder: false,
+        infoBox: false,
+        selectionIndicator: false
+    });
+
+    const xyz = new UrlTemplateImageryProvider({
+        url: '//data.mars3d.cn/tile/img/{z}/{x}/{y}.jpg'
+    });
+    viewer.imageryLayers.addImageryProvider(xyz);
+
+    // 2) 读取清单，获取所有 CSV 文件名
+    const manifestRes = await fetch('/Data/manifest.json');
+    const fileNames = await manifestRes.json();
+
+    // 3) 把所有 CSV 数据点加载到内存，并统一按时间排序
+    const points = [];
+
+    await Promise.all(
+        fileNames.filter((_,i )=> i<25).map(async (fileName) => {
+            const res = await fetch(`/Data/${fileName}`);
+            const text = await res.text();
+            const lines = text.trim().split(/\r?\n/);
+            if (lines.length <= 1) {
+                return;
+            }
+
+            // 解析表头，获取字段位置
+            const headers = lines[0].split(',');
+            const idx = {
+                mmsi: headers.indexOf('mmsi'),
+                longitude: headers.indexOf('longitude'),
+                latitude: headers.indexOf('latitude'),
+                cog: headers.indexOf('cog'),
+                base_date_time: headers.indexOf('base_date_time')
+            };
+
+            // 逐行解析 AIS 记录
+            for (let i = 1; i < lines.length; i += 1) {
+                const cols = lines[i].split(',');
+                const mmsi = cols[idx.mmsi]?.trim();
+                const longitude = Number(cols[idx.longitude]);
+                const latitude = Number(cols[idx.latitude]);
+                const cog = Number(cols[idx.cog] || 0);
+                const baseDateTime = cols[idx.base_date_time];
+
+                const isCoordValid = Number.isFinite(longitude)
+                    && Number.isFinite(latitude)
+                    && longitude >= -180
+                    && longitude <= 180
+                    && latitude >= -90
+                    && latitude <= 90;
+                if (!mmsi || !isCoordValid) {
+                    continue;
+                }
+
+                // 将时间字符串转为时间戳（毫秒）
+                const time = new Date(baseDateTime.replace(' ', 'T') + 'Z').getTime();
+                if (Number.isNaN(time)) {
+                    continue;
+                }
+
+                points.push({
+                    mmsi,
+                    longitude,
+                    latitude,
+                    cog,
+                    time
+                });
+            }
+        })
+    );
+
+    // 按时间升序排序
+    points.sort((a, b) => a.time - b.time);
+
+    if (points.length === 0) {
+        return;
+    }
+
+    // 按船舶分组，构建时间采样点
+    const shipSamples = new Map();
+    points.forEach((row) => {
+        if (!shipSamples.has(row.mmsi)) {
+            shipSamples.set(row.mmsi, []);
+        }
+        shipSamples.get(row.mmsi).push(row);
+    });
+
+    const start = JulianDate.fromDate(new Date(points[0].time));
+    const stop = JulianDate.fromDate(new Date(points[points.length - 1].time));
+
+    // 绑定 Cesium 时间轴
+    viewer.clock.startTime = start.clone();
+    viewer.clock.stopTime = stop.clone();
+    viewer.clock.currentTime = start.clone();
+    viewer.clock.multiplier = 60;
+    viewer.clock.clockRange = ClockRange.CLAMPED;
+    viewer.clock.clockStep = ClockStep.SYSTEM_CLOCK_MULTIPLIER;
+    viewer.timeline.zoomTo(start, stop);
+
+    const trackColorMap = new Map();
+    const getTrackColor = (mmsi) => {
+        if (!trackColorMap.has(mmsi)) {
+            trackColorMap.set(mmsi, Color.fromRandom({ alpha: 0.75 }));
+        }
+        return trackColorMap.get(mmsi);
+    };
+    const focusTrackMmsi = '205097000';
+
+    const shipEntities = [];
+    const invalidSummary = [];
+
+    shipSamples.forEach((rows, mmsi) => {
+        if (rows.length < 2) {
+            return;
+        }
+
+        const sampledPosition = new SampledPositionProperty();
+        let validCount = 0;
+        let invalidCount = 0;
+        let firstValidTime;
+        let lastValidTime;
+        const trackPositions = [];
+        const trackTimes = [];
+        const usedTime = new Set();
+
+        rows.forEach((row) => {
+            const sampleDate = new Date(row.time);
+            const sampleTime = JulianDate.fromDate(sampleDate);
+            const timeKey = sampleDate.getTime();
+            const samplePosition = Cartesian3.fromDegrees(row.longitude, row.latitude, 0);
+            const isCartesianValid = Number.isFinite(samplePosition.x)
+                && Number.isFinite(samplePosition.y)
+                && Number.isFinite(samplePosition.z);
+
+            if (!isCartesianValid || Number.isNaN(timeKey) || usedTime.has(timeKey)) {
+                invalidCount += 1;
+                return;
+            }
+
+            usedTime.add(timeKey);
+            sampledPosition.addSample(sampleTime, samplePosition);
+            trackPositions.push(samplePosition);
+            trackTimes.push(sampleTime.clone());
+            validCount += 1;
+
+            if (!firstValidTime) {
+                firstValidTime = sampleTime.clone();
+            }
+            lastValidTime = sampleTime.clone();
+        });
+
+        if (invalidCount > 0) {
+            invalidSummary.push({ mmsi, invalidCount, total: rows.length });
+        }
+
+        if (validCount < 2 || !firstValidTime || !lastValidTime || JulianDate.greaterThan(firstValidTime, lastValidTime)) {
+            return;
+        }
+
+        const color = getTrackColor(mmsi);
+
+        const dynamicTrackPositions = new CallbackProperty(() => {
+            const now = viewer.clock.currentTime;
+            let right = -1;
+            for (let i = 0; i < trackTimes.length; i += 1) {
+                if (JulianDate.lessThanOrEquals(trackTimes[i], now)) {
+                    right = i;
+                } else {
+                    break;
+                }
+            }
+            if (right < 1) {
+                return [];
+            }
+            return trackPositions.slice(0, right + 1);
+        }, false);
+
+        const entityOptions = {
+            name: `MMSI ${mmsi}`,
+            position: sampledPosition,
+            point: {
+                pixelSize: 2,
+                color,
+                outlineColor: Color.WHITE,
+                outlineWidth: 1
+            },
+            label: {
+                text: '▲',
+                font: '8px sans-serif',
+                fillColor: color,
+                outlineColor: Color.WHITE,
+                outlineWidth: 1,
+                style: 2,
+                horizontalOrigin: HorizontalOrigin.CENTER,
+                verticalOrigin: VerticalOrigin.CENTER,
+                pixelOffset: new Cartesian2(0, -2)
+            },
+            availability: new TimeIntervalCollection([
+                new TimeInterval({
+                    start: firstValidTime,
+                    stop: lastValidTime
+                })
+            ])
+        };
+
+        if (mmsi === focusTrackMmsi) {
+            entityOptions.polyline = {
+                positions: dynamicTrackPositions,
+                width: 2,
+                material: color
+            };
+        }
+
+        const entity = viewer.entities.add(entityOptions);
+
+        shipEntities.push(entity);
+    });
+
+    if (invalidSummary.length > 0) {
+        console.warn('Detected invalid AIS points (skipped):', invalidSummary.slice(0, 20));
+    }
+
+    viewer.clock.shouldAnimate = true;
+
+    if (shipEntities.length > 0) {
+        viewer.flyTo(shipEntities, { duration: 1.5 });
+    }
+});
+</script>
