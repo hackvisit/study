@@ -10,11 +10,13 @@ import request from './request';
  * @param {number} [params.limit]
  * @param {string} [params.cursor]
  */
-export function getAisPoints(timeStamp) {
+export function getAisPoints(timestamp) {
   return request({
-    url: '/ais/points',
+    url: '/trips/points',
     method: 'get',
-    params
+    params: {
+      timestamp
+    }
   });
 }
 
@@ -23,5 +25,24 @@ export function searchShipInfo(mmsi_or_name) {
   return request({
     url: `/ships/${mmsi_or_name}`,
     method: 'get',
+  });
+}
+
+export function getStartEndTime() {
+  return request({
+    url: '/trips/start-end-time',
+    method: 'get',
+  });
+}
+
+export function predictShipTrajectory(mmsi, start, end) {
+  return request({
+    url: '/trips/predict',
+    method: 'get',
+    params: {
+      mmsi,
+      start,
+      end
+    }
   });
 }

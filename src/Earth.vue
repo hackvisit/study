@@ -1,10 +1,12 @@
 <template>
-    <div id="earth" :style="{'margin': '0 auto',
-     'width': '100%', 
-     'height': windowHeight}
-     "></div>
-     <div style="position: absolute; top: 20px; left: 30px; ">
-     <SearchShip />
+    <div id="earth" :style="{
+        'margin': '0 auto',
+        'width': '100%',
+        'height': windowHeight
+    }
+        "></div>
+    <div style="position: absolute; top: 20px; left: 30px; ">
+        <SearchShip />
     </div>
 </template>
 
@@ -31,6 +33,7 @@ import {
 } from 'cesium';
 import "cesium/Build/Cesium/Widgets/widgets.css";
 import SearchShip from './searchShip.vue';
+import { getStartEndTime } from '@/api/ais';
 Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJkYzgxZTMxMy0zZGY1LTRiMmMtYjVlZC1lNTYwNmE1YjQxMDQiLCJpZCI6MTgwMzg4LCJpYXQiOjE3Mzc0NTEzNTl9.aSha003T-JUXZEXChQSAV-ZzKDoF5Be-J52qLqH3XYI';
 window.CESIUM_BASE_URL = '/cesium/';
 
@@ -64,7 +67,7 @@ onMounted(async () => {
     const points = [];
 
     await Promise.all(
-        fileNames.filter((_,i )=> i<100).map(async (fileName) => {
+        fileNames.filter((_, i) => i < 100).map(async (fileName) => {
             const res = await fetch(`/Data/${fileName}`);
             const text = await res.text();
             const lines = text.trim().split(/\r?\n/);
@@ -134,8 +137,18 @@ onMounted(async () => {
         shipSamples.get(row.mmsi).push(row);
     });
 
-    const start = JulianDate.fromDate(new Date(points[0].time));
-    const stop = JulianDate.fromDate(new Date(points[points.length - 1].time));
+    const rangeRes = await getStartEndTime();
+    const startRaw = rangeRes?.data?.start_time;
+    const stopRaw = rangeRes?.data?.end_time;
+    const startDate = new Date(String(startRaw));
+    const stopDate = new Date(String(stopRaw));
+
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(stopDate.getTime())) {
+        throw new Error(`无效时间范围: start=${startRaw}, stop=${stopRaw}`);
+    }
+
+    const start = JulianDate.fromDate(startDate);
+    const stop = JulianDate.fromDate(stopDate);
 
     // 绑定 Cesium 时间轴
     viewer.clock.startTime = start.clone();
@@ -235,7 +248,6 @@ onMounted(async () => {
 
         const color = getTrackColor(mmsi);
 
-        
         const dynamicTrackPositions = new CallbackProperty(() => {
             const now = viewer.clock.currentTime;
             let right = -1;

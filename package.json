@@ -13,6 +13,7 @@
     "manifest": "node ./scripts/generate-manifest.mjs"
   },
   "dependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
     "axios": "^1.14.0",
     "cesium": "^1.139.0",
     "element-plus": "^2.13.6",
