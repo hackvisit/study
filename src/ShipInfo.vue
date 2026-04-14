@@ -13,8 +13,48 @@
             <span class="ship-info-item-value">{{ ship?.call_sign || '-' }}</span>
         </div>
         <div class="ship-info-item">
+            <span class="ship-info-item-label">IMO：</span>
+            <span class="ship-info-item-value">{{ ship?.imo || '-' }}</span>
+        </div>
+        <div class="ship-info-item">
             <span class="ship-info-item-label">船舶类型：</span>
             <span class="ship-info-item-value">{{ ship?.vessel_type || '-' }}</span>
+        </div>
+        <div class="ship-info-item">
+            <span class="ship-info-item-label">船宽：</span>
+            <span class="ship-info-item-value">{{ ship?.width || '-' }}</span>
+        </div>
+        <div class="ship-info-item">
+            <span class="ship-info-item-label">船长：</span>
+            <span class="ship-info-item-value">{{ ship?.length || '-' }}</span>
+        </div>
+        <div class="ship-info-item">
+            <span class="ship-info-item-label">经度：</span>
+            <span class="ship-info-item-value">{{ realtimeShip?.longitude ?? '-' }}</span>
+        </div>
+        <div class="ship-info-item">
+            <span class="ship-info-item-label">纬度：</span>
+            <span class="ship-info-item-value">{{ realtimeShip?.latitude ?? '-' }}</span>
+        </div>
+        <div class="ship-info-item">
+            <span class="ship-info-item-label">SOG：</span>
+            <span class="ship-info-item-value">{{ realtimeShip?.sog ?? '-' }}</span>
+        </div>
+        <div class="ship-info-item">
+            <span class="ship-info-item-label">COG：</span>
+            <span class="ship-info-item-value">{{ realtimeShip?.cog ?? '-' }}</span>
+        </div>
+        <div class="ship-info-item">
+            <span class="ship-info-item-label">Heading：</span>
+            <span class="ship-info-item-value">{{ realtimeShip?.heading ?? '-' }}</span>
+        </div>
+        <div class="ship-info-item">
+            <span class="ship-info-item-label">状态：</span>
+            <span class="ship-info-item-value">{{ realtimeShip?.status ?? '-' }}</span>
+        </div>
+        <div class="ship-info-item">
+            <span class="ship-info-item-label">吃水：</span>
+            <span class="ship-info-item-value">{{ realtimeShip?.draft ?? '-' }}</span>
         </div>
         <button @click="handleShowShipTrack">轨迹</button>
         <button @click="openPredictDialog">航线预测</button>
@@ -47,9 +87,9 @@
 </template>
 
 <script setup>
-import { ref, onMounted, inject } from 'vue';
+import { ref, onMounted, inject, watch } from 'vue';
 import { ElMessage } from 'element-plus';
-import { getTripList, getTripFile, predictShipTrajectory } from '@/api/ais';
+import { getTripList, getTripFile, predictShipTrajectory, getShipInfoByTime } from '@/api/ais';
 
 const props = defineProps({
     mmsi: {
@@ -87,22 +127,7 @@ const openPredictDialog = () => {
     predictDialogVisible.value = true;
 };
 
-const normalizeTripPoints = (raw) => {
-    if (Array.isArray(raw)) return raw;
-    if (Array.isArray(raw?.points)) return raw.points;
-    if (Array.isArray(raw?.data)) return raw.data;
-    return [];
-};
-
-// const normalizeTripPoints = (raw) => {
-//     if (Array.isArray(raw)) return raw;
-//     if (Array.isArray(raw?.points)) return raw.points;
-//     if (Array.isArray(raw?.records)) {
-//         return raw.records.flatMap((r) => Array.isArray(r?.points) ? r.points : []);
-//     }
-//     return [];
-// };
-
+// 从文件名中获取 mmsi
 const getMmsiFromSourceFile = (sourceFile) => {
     const normalized = String(sourceFile || '').trim();
     if (!normalized) return '';
@@ -158,7 +183,7 @@ const handlePredictTrajectory = async () => {
     try {
         const res = await predictShipTrajectory(props.mmsi, String(predictStart.value), String(predictEnd.value));
         console.log("res111111111", res);
-        const points = normalizeTripPoints(res?.data?.prediction)
+        const points = res?.data?.prediction
             .map((p) => mapTripPoint(p, props.mmsi))
             .filter((p) => p.mmsi && Number.isFinite(p.longitude) && Number.isFinite(p.latitude) && p.time);
 

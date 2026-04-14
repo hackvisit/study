@@ -82,7 +82,6 @@ export default class ShipEntityMan {
         });
 
         grouped.forEach((rows, mmsi) => {
-            rows.sort((a, b) => this._toTimeMs(a.time) - this._toTimeMs(b.time));
             rows.forEach((row) => this.upsertPoint(mmsi, row));
             this._refreshAvailability(mmsi);
         });
@@ -92,22 +91,25 @@ export default class ShipEntityMan {
      * 上报单个 AIS 点
      */
     upsertPoint(mmsi, point) {
+        //将AIS点转换为管理器点
         const parsed = this._parsePoint(mmsi, point);
         if (!parsed) {
             return false;
         }
-
+        //确保船舶实体存在
         const ship = this._ensureShip(parsed.mmsi);
 
         // 去重：同一毫秒时间戳只保留一次
         if (ship.usedTimeMs.has(parsed.timeMs)) {
             return false;
         }
-
+        //把当前时间戳登记到 Set，用于后续去重
         ship.usedTimeMs.add(parsed.timeMs);
         ship.sampledPosition.addSample(parsed.time, parsed.position);
+        //把当前时间登记到数组，用于后续轨迹渲染
         ship.trackTimes.push(parsed.time.clone());
         ship.trackPositions.push(parsed.position);
+        //把当前航向登记到数组，用于后续轨迹渲染
         ship.trackCogs.push(parsed.cog);
 
         return true;
@@ -274,6 +276,7 @@ export default class ShipEntityMan {
         }
 
         const color = this._getTrackColor(mmsi);
+        //Cesium 的时间采样位置容器，用于“位置随时间变化”。
         const sampledPosition = new SampledPositionProperty();
 
         const ship = {
@@ -288,7 +291,8 @@ export default class ShipEntityMan {
             dynamicRotation: null,
             entity: null
         };
-
+//new CallbackProperty(() => { ... }, false) 是 Cesium 的“动态属性”。
+        //动态轨迹位置
         ship.dynamicTrackPositions = new CallbackProperty(() => {
             const now = this.viewer.clock.currentTime;
             let right = -1;
@@ -305,38 +309,7 @@ export default class ShipEntityMan {
             return ship.trackPositions.slice(0, right + 1);
         }, false);
 
-        ship.dynamicRotation = new CallbackProperty(() => {
-            const now = this.viewer.clock.currentTime;
-            let idx = -1;
-            for (let i = 0; i < ship.trackTimes.length; i += 1) {
-                if (JulianDate.lessThanOrEquals(ship.trackTimes[i], now)) {
-                    idx = i;
-                } else {
-                    break;
-                }
-            }
-            if (idx < 0) {
-                return 0;
-            }
-            return CesiumMath.toRadians(ship.trackCogs[idx] || 0);
-        }, false);
-
-        ship.dynamicRotation = new CallbackProperty(() => {
-            const now = this.viewer.clock.currentTime;
-            let idx = -1;
-            for (let i = 0; i < ship.trackTimes.length; i += 1) {
-                if (JulianDate.lessThanOrEquals(ship.trackTimes[i], now)) {
-                    idx = i;
-                } else {
-                    break;
-                }
-            }
-            if (idx < 0) {
-                return 0;
-            }
-            return CesiumMath.toRadians(ship.trackCogs[idx] || 0);
-        }, false);
-
+        //动态旋转
         ship.dynamicRotation = new CallbackProperty(() => {
             const now = this.viewer.clock.currentTime;
             let idx = -1;
@@ -369,13 +342,13 @@ export default class ShipEntityMan {
             // 近景：长三角形船舶图标（跟随 orientation 旋转）
             billboard: {
                 image: SHIP_TRIANGLE_SVG,
-                scale: this.options.iconScale,
+                scale: this.options.iconScale,//符号缩放比例
                 rotation: ship.dynamicRotation,
-                alignedAxis: Cartesian3.UNIT_Z,
+                alignedAxis: Cartesian3.UNIT_Z,//对齐轴
                 color: Color.YELLOW,
-                verticalOrigin: VerticalOrigin.CENTER,
-                distanceDisplayCondition: new DistanceDisplayCondition(0, SHIP_DETAIL_HEIGHT),
-                pixelOffset: new Cartesian2(0, 0)
+                verticalOrigin: VerticalOrigin.CENTER,//垂直对齐方式
+                distanceDisplayCondition: new DistanceDisplayCondition(0, SHIP_DETAIL_HEIGHT),//距离显示条件
+                pixelOffset: new Cartesian2(0, 0)//像素偏移
             }
         });
 
@@ -392,10 +365,11 @@ export default class ShipEntityMan {
 
         const first = ship.trackTimes[0];
         const last = ship.trackTimes[ship.trackTimes.length - 1];
+        //如果开始时间大于结束时间，直接返回
         if (!first || !last || JulianDate.greaterThan(first, last)) {
             return;
         }
-
+        //availability 是 Cesium Entity 的时间可见控制属性。
         ship.entity.availability = new TimeIntervalCollection([
             new TimeInterval({
                 start: first,
@@ -403,7 +377,7 @@ export default class ShipEntityMan {
             })
         ]);
     }
-
+//将AIS点转换为管理器点，返回管理器点对象
     _parsePoint(mmsi, point) {
         const shipMmsi = String(mmsi || point?.mmsi || '').trim();
         if (!shipMmsi) {
@@ -423,19 +397,24 @@ export default class ShipEntityMan {
         if (!coordValid) {
             return null;
         }
-
+        //将时间字符串转换为时间戳
         const timeMs = this._toTimeMs(point?.time);
         if (!Number.isFinite(timeMs)) {
             return null;
         }
 
+        //将时间戳转换为日期对象
         const date = new Date(timeMs);
+        //将日期对象转换为JulianDate对象
         const time = JulianDate.fromDate(date);
+        //将经纬度转换为笛卡尔坐标
         const position = Cartesian3.fromDegrees(longitude, latitude, 0);
+        //如果笛卡尔坐标不是有效的，返回null
         if (![position.x, position.y, position.z].every(Number.isFinite)) {
             return null;
         }
 
+        //返回管理器点对象
         return {
             mmsi: shipMmsi,
             longitude,
@@ -447,24 +426,31 @@ export default class ShipEntityMan {
         };
     }
 
+    //将时间字符串转换为时间戳
     _toTimeMs(value) {
+        //如果value是时间戳，直接返回
         if (typeof value === 'number') {
             return value;
         }
+        //如果value是日期对象，调用getTime()方法返回时间戳
         if (value instanceof Date) {
             return value.getTime();
         }
+        //如果value是字符串，调用normalize()方法返回时间戳
         if (typeof value === 'string') {
             // 兼容 "YYYY-MM-DD HH:mm:ss"
             const normalized = value.includes('T') ? value : value.replace(' ', 'T');
             const d = new Date(normalized.endsWith('Z') ? normalized : `${normalized}Z`);
             return d.getTime();
         }
+        //如果value是其他类型，返回NaN
         return Number.NaN;
     }
 
+    //获取船舶轨迹颜色
     _getTrackColor(mmsi) {
         if (!this.colorMap.has(mmsi)) {
+            //cesium的API生成随机颜色
             this.colorMap.set(mmsi, Color.fromRandom({ alpha: this.options.colorAlpha }));
         }
         return this.colorMap.get(mmsi);

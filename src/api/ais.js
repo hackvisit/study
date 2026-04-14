@@ -66,3 +66,14 @@ export function getTripList(mmsi){
     }
   });
 }
+
+export function getShipInfoByTime(timestamp,mmsi){
+  return request({
+    url: '/trips/point-by-time-with-tolerance',
+    method: 'get',
+    params: {
+      timestamp,
+      mmsi
+    }
+  });
+}
