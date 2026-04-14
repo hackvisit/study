@@ -9,11 +9,12 @@ import {
     TimeInterval,
     DistanceDisplayCondition,
     VerticalOrigin,
-    TimeIntervalCollection
+    TimeIntervalCollection,
+    ConstantProperty
 } from 'cesium';
 
 // 相机高度低于该值时，切换为“长三角形”船舶符号
-const SHIP_DETAIL_HEIGHT = 100000;
+const SHIP_DETAIL_HEIGHT = 200000;
 // 简单的长三角形 SVG（朝上），用于近景显示
 const SHIP_TRIANGLE_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(`
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 128">
@@ -35,21 +36,21 @@ export default class ShipEntityMan {
 
         this.viewer = viewer;
         this.options = {
-            iconScale: 0.35,
+            iconScale: 0.01,
             iconFillStyle: '#00ffff',
             iconStrokeStyle: '#ffffff',
-            iconStrokeWidth: 2,
-            defaultTrackWidth: 2,
+            iconStrokeWidth: 1,
+            defaultTrackWidth: 1,
             colorAlpha: 0.75,
             ...options
         };
 
         // mmsi -> ShipRecord
         this.shipMap = new Map();
+        // mmsi -> TripRecord
+        this.tripMap = new Map();
         // mmsi -> Color
         this.colorMap = new Map();
-
-        this.focusTrackMmsi = null;
     }
 
     /**
@@ -113,24 +114,106 @@ export default class ShipEntityMan {
     }
 
     /**
-     * 设置需要显示动态航迹的船（仅一条）
+     * 创建并渲染一条轨迹，并纳入 tripMap 维护
+     * @param {Array} tripPoints 轨迹点数组（至少包含 mmsi、longitude、latitude）
      */
-    setFocusTrack(mmsi) {
-        this.focusTrackMmsi = mmsi || null;
-        this.shipMap.forEach((ship, key) => {
-            const shouldShow = !!this.focusTrackMmsi && key === this.focusTrackMmsi;
-            if (shouldShow) {
-                if (!ship.entity.polyline) {
-                    ship.entity.polyline = {
-                        positions: ship.dynamicTrackPositions,
-                        width: this.options.defaultTrackWidth,
-                        material: ship.color
-                    };
+    createTrip(tripPoints = []) {
+        if (!Array.isArray(tripPoints) || tripPoints.length === 0) {
+            return false;
+        }
+
+        const parsedList = tripPoints
+            .map((p) => {
+                const mmsi = String(p?.mmsi || '').trim();
+                const longitude = Number(p?.longitude);
+                const latitude = Number(p?.latitude);
+
+                const coordValid = Number.isFinite(longitude)
+                    && Number.isFinite(latitude)
+                    && longitude >= -180
+                    && longitude <= 180
+                    && latitude >= -90
+                    && latitude <= 90;
+
+                if (!mmsi || !coordValid) {
+                    return null;
                 }
-            } else if (ship.entity.polyline) {
-                ship.entity.polyline = undefined;
+
+                return {
+                    mmsi,
+                    position: Cartesian3.fromDegrees(longitude, latitude, 0)
+                };
+            })
+            .filter(Boolean);
+
+        if (parsedList.length < 2) {
+            return false;
+        }
+
+        const mmsi = parsedList[0].mmsi;
+        if (!parsedList.every((p) => p.mmsi === mmsi)) {
+            return false;
+        }
+
+        // 同 mmsi 只保留一条轨迹，先删除旧轨迹
+        this.removeTrip(mmsi);
+
+        const color = this._getTrackColor(mmsi);
+        const positions = parsedList.map((p) => p.position);
+
+        const entity = this.viewer.entities.add({
+            id: `trip-${mmsi}`,
+            name: `Trip ${mmsi}`,
+            polyline: {
+                positions,
+                width: this.options.defaultTrackWidth,
+                material: color
             }
         });
+
+        this.tripMap.set(mmsi, {
+            mmsi,
+            positions,
+            entity
+        });
+
+        return true;
+    }
+
+    /**
+     * 聚焦到指定 mmsi 的轨迹
+     */
+    flyToTrip(mmsi, options = { duration: 1.5 }) {
+        const key = String(mmsi || '').trim();
+        if (!key) {
+            return Promise.resolve(false);
+        }
+
+        const trip = this.tripMap.get(key);
+        if (!trip?.entity) {
+            return Promise.resolve(false);
+        }
+
+        return this.viewer.flyTo(trip.entity, options);
+    }
+
+    /**
+     * 删除指定 mmsi 轨迹并回收资源
+     */
+    removeTrip(mmsi) {
+        const key = String(mmsi || '').trim();
+        if (!key) {
+            return false;
+        }
+
+        const trip = this.tripMap.get(key);
+        if (!trip) {
+            return false;
+        }
+
+        this.viewer.entities.remove(trip.entity);
+        this.tripMap.delete(key);
+        return true;
     }
 
     /**
@@ -148,13 +231,18 @@ export default class ShipEntityMan {
     }
 
     /**
-     * 清空全部船舶
+     * 清空全部船舶与轨迹
      */
     clear() {
         this.shipMap.forEach((ship) => {
             this.viewer.entities.remove(ship.entity);
         });
         this.shipMap.clear();
+
+        this.tripMap.forEach((trip) => {
+            this.viewer.entities.remove(trip.entity);
+        });
+        this.tripMap.clear();
     }
 
     hasShip(mmsi) {
@@ -268,10 +356,13 @@ export default class ShipEntityMan {
         ship.entity = this.viewer.entities.add({
             id: `ship-${mmsi}`,
             name: `MMSI ${mmsi}`,
+            properties: {
+                mmsi: new ConstantProperty(String(mmsi))
+            },
             position: sampledPosition,
             // 远景：点符号
             point: {
-                pixelSize: 10,
+                pixelSize: 6,
                 color: Color.YELLOW,
                 distanceDisplayCondition: new DistanceDisplayCondition(SHIP_DETAIL_HEIGHT, Number.MAX_VALUE)
             },
@@ -281,7 +372,7 @@ export default class ShipEntityMan {
                 scale: this.options.iconScale,
                 rotation: ship.dynamicRotation,
                 alignedAxis: Cartesian3.UNIT_Z,
-                color,
+                color: Color.YELLOW,
                 verticalOrigin: VerticalOrigin.CENTER,
                 distanceDisplayCondition: new DistanceDisplayCondition(0, SHIP_DETAIL_HEIGHT),
                 pixelOffset: new Cartesian2(0, 0)
@@ -289,10 +380,6 @@ export default class ShipEntityMan {
         });
 
         this.shipMap.set(mmsi, ship);
-
-        if (this.focusTrackMmsi && this.focusTrackMmsi === mmsi) {
-            this.setFocusTrack(this.focusTrackMmsi);
-        }
 
         return ship;
     }

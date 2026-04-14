@@ -35,14 +35,34 @@ export function getStartEndTime() {
   });
 }
 
-export function predictShipTrajectory(mmsi, start, end) {
+export function predictShipTrajectory(mmsi, start_time, end_time) {
   return request({
     url: '/trips/predict',
     method: 'get',
     params: {
       mmsi,
-      start,
-      end
+      start_time,
+      end_time
+    }
+  });
+}
+
+export function getTripFile(source_file){
+  return request({
+    url: '/trips/get-trip-file',
+    method: 'get',
+    params: {
+      source_file
+    }
+  });
+}
+
+export function getTripList(mmsi){
+  return request({
+    url: '/trips/get-ship-trip-by-mmsi',
+    method: 'get',
+    params: {
+      mmsi
     }
   });
 }

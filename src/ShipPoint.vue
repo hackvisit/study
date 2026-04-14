@@ -9,13 +9,13 @@
         <SearchShip />
     </div>
     <div v-if="selectedMmsi" class="ship-info-panel" :style="shipInfoPanelStyle">
-        <button class="ship-info-close" @click="selectedMmsi = ''">×</button>
-        <ShipInfo :mmsi="selectedMmsi" />
+        <button class="ship-info-close" @click="(() => { selectedMmsi = ''; selectedClockTime = ''; })()">×</button>
+        <ShipInfo :mmsi="selectedMmsi" :selected-time="selectedClockTime" />
     </div>
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref, provide } from 'vue';
 import {
     Ion,
     Viewer,
@@ -48,6 +48,11 @@ let lastFetchSimTimeMs = null;
 const REFRESH_SIM_SECONDS = 25 * 60 * 365;
 let shipEntityMan = null;
 const selectedMmsi = ref('');
+const selectedClockTime = ref('');
+provide('shipEntityMan', {
+    createTrip: (...args) => shipEntityMan?.createTrip?.(...args),
+    flyToTrip: (...args) => shipEntityMan?.flyToTrip?.(...args)
+});
 const shipInfoPanelStyle = {
     position: 'absolute',
     top: '80px',
@@ -66,12 +71,6 @@ const shipInfoPanelStyle = {
 
 // 相机高度低于该值时，切换为“长三角形”船舶符号
 const SHIP_DETAIL_HEIGHT = 100000;
-// 简单的长三角形 SVG（朝上），用于近景显示
-const SHIP_TRIANGLE_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 128">
-  <polygon points="32,4 56,124 32,108 8,124" fill="#ffd400" stroke="#111" stroke-width="4"/>
-</svg>
-`)}`;
 
 // 初始视角：美国区域（含美国本土大范围）
 const INITIAL_VIEW_RECT = Rectangle.fromDegrees(-130, 22, -65, 52);
@@ -83,14 +82,26 @@ function setupShipPickHandler() {
         if (!defined(picked) || !picked.id) return;
 
         const pickedEntity = picked.id;
+        const currentTime = viewer.clock.currentTime;
         const currentHeight = viewer.camera.positionCartographic.height;
-        // 仅在“可见三角形”近景下响应点击
-        if (currentHeight > SHIP_DETAIL_HEIGHT) return;
 
-        const mmsi = pickedEntity?.properties?.mmsi?.getValue?.(viewer.clock.currentTime);
+        // 只在“三角形 billboard 可见”时允许点击，避免点符号阶段误触
+        const ddc = pickedEntity?.billboard?.distanceDisplayCondition?.getValue?.(currentTime);
+        if (ddc) {
+            const inRange = currentHeight >= ddc.near && currentHeight <= ddc.far;
+            if (!inRange) return;
+        } else if (currentHeight > SHIP_DETAIL_HEIGHT) {
+            // 兜底：若没有 distanceDisplayCondition，沿用阈值判断
+            return;
+        }
+
+        const mmsi = pickedEntity?.properties?.mmsi?.getValue?.(currentTime);
         if (!mmsi) return;
 
         const mmsiStr = String(mmsi);
+        const pickedTimeStr = JulianDate.toDate(currentTime).toISOString().slice(0, 19).replace('T', ' ');
+        console.log("pickedTimeStr", pickedTimeStr); 
+        selectedClockTime.value = pickedTimeStr;
         if (selectedMmsi.value === mmsiStr) return;
         selectedMmsi.value = mmsiStr;
     }, ScreenSpaceEventType.LEFT_CLICK);

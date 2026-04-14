@@ -3,27 +3,10 @@
         <div style="display: flex; align-items: center;">
             <el-autocomplete v-model="input" class="responsive-input" placeholder="请搜索船舶" clearable
                 :fetch-suggestions="handleShipInfo" @select="handleSelectShip" />
-            <el-button :icon="Search" type="primary" @click="handleSearchShip"></el-button>
+            <el-button :icon="Search" type="primary" @click="handleShipInfo"></el-button>
         </div>
         <el-dialog v-model="shipDialogVisible" title="船舶信息" width="320px" style="position: absolute;  left: 30px; ">
-            <div class="ship-info">
-                <div class="ship-info-item">
-                    <span class="ship-info-item-label">船舶名称：</span>
-                    <span class="ship-info-item-value">{{ selectedShip?.vessel_name || '-' }}</span>
-                </div>
-                <div class="ship-info-item">
-                    <span class="ship-info-item-label">船舶编号：</span>
-                    <span class="ship-info-item-value">{{ selectedShip?.mmsi || '-' }}</span>
-                </div>
-                <div class="ship-info-item">
-                    <span class="ship-info-item-label">呼号：</span>
-                    <span class="ship-info-item-value">{{ selectedShip?.call_sign || '-' }}</span>
-                </div>
-                <div class="ship-info-item">
-                    <span class="ship-info-item-label">船舶类型：</span>
-                    <span class="ship-info-item-value">{{ selectedShip?.vessel_type || '-' }}</span>
-                </div>
-            </div>
+            <ShipInfo v-if="selectedMmsi" :mmsi="selectedMmsi" />
         </el-dialog>
     </div>
 
@@ -31,16 +14,17 @@
 
 <script setup>
 import { ref } from 'vue';
-import { Search, CircleClose } from '@element-plus/icons-vue';
+import { Search } from '@element-plus/icons-vue';
 import { searchShipInfo } from '@/api/ais';
+import ShipInfo from '@/ShipInfo.vue';
 
 const input = ref('');
 const shipDialogVisible = ref(false);
-const selectedShip = ref(null);
+const selectedMmsi = ref('');
 
 const handleSelectShip = (item) => {
-    selectedShip.value = item;
-    shipDialogVisible.value = true;
+    selectedMmsi.value = String(item?.mmsi || '');
+    shipDialogVisible.value = !!selectedMmsi.value;
 };
 
 const handleShipInfo = async (query, cb) => {
@@ -65,6 +49,7 @@ const handleShipInfo = async (query, cb) => {
         cb([]);
     }
 };
+
 </script>
 
 <style scoped>
