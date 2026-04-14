@@ -65,6 +65,43 @@ const SHIP_DETAIL_HEIGHT = 100000;
 // 初始视角：美国区域（含美国本土大范围）
 const INITIAL_VIEW_RECT = Rectangle.fromDegrees(-130, 22, -65, 52);
 
+function formatBeijingDateParts(julianDate) {
+    const utcDate = JulianDate.toDate(julianDate);
+    const beijingDate = new Date(utcDate.getTime() + 8 * 60 * 60 * 1000);
+
+    const yyyy = beijingDate.getUTCFullYear();
+    const mm = String(beijingDate.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(beijingDate.getUTCDate()).padStart(2, '0');
+    const hh = String(beijingDate.getUTCHours()).padStart(2, '0');
+    const min = String(beijingDate.getUTCMinutes()).padStart(2, '0');
+    const ss = String(beijingDate.getUTCSeconds()).padStart(2, '0');
+
+    return { yyyy, mm, dd, hh, min, ss };
+}
+
+function applyBeijingTimeAxis(viewerInstance) {
+    if (!viewerInstance) return;
+
+    if (viewerInstance.animation?.viewModel) {
+        viewerInstance.animation.viewModel.dateFormatter = (date) => {
+            const { yyyy, mm, dd } = formatBeijingDateParts(date);
+            return `${yyyy}-${mm}-${dd}`;
+        };
+
+        viewerInstance.animation.viewModel.timeFormatter = (date) => {
+            const { hh, min, ss } = formatBeijingDateParts(date);
+            return `${hh}:${min}:${ss}`;
+        };
+    }
+
+    if (viewerInstance.timeline) {
+        viewerInstance.timeline.makeLabel = (time) => {
+            const { yyyy, mm, dd, hh, min, ss } = formatBeijingDateParts(time);
+            return `${yyyy}-${mm}-${dd} ${hh}:${min}:${ss}`;
+        };
+    }
+}
+
 function setupShipPickHandler() {
     //创建Cesium鼠标事件处理器
     clickHandler = new ScreenSpaceEventHandler(viewer.scene.canvas);
@@ -74,6 +111,7 @@ function setupShipPickHandler() {
 
         const pickedEntity = picked.id;
         const currentTime = viewer.clock.currentTime;
+        console.log("currentTime", currentTime);
         const currentHeight = viewer.camera.positionCartographic.height;
 
         // 只在“三角形 billboard 可见”时允许点击，避免点符号阶段误触
@@ -84,6 +122,7 @@ function setupShipPickHandler() {
             if (!inRange) return;
         } else if (currentHeight > SHIP_DETAIL_HEIGHT) {
             // 兜底：若没有 distanceDisplayCondition，沿用阈值判断
+            console.log('height/range', currentHeight, ddc?.near, ddc?.far);
             return;
         }
 
@@ -179,6 +218,9 @@ onMounted(async () => {
         selectionIndicator: false,
         shouldAnimate: true
     });
+
+    // 将动画面板与时间轴标签格式化为北京时间（UTC+8）
+    applyBeijingTimeAxis(viewer);
 
     // 添加底图图层
     const xyz = new UrlTemplateImageryProvider({

@@ -103,6 +103,7 @@ const props = defineProps({
 });
 
 const ship = ref(null);
+const realtimeShip = ref(null);
 const tripList = ref(null);
 const shipEntityMan = inject('shipEntityMan', null);
 
@@ -111,10 +112,24 @@ const predictStart = ref('');
 const predictEnd = ref('');
 const predictLoading = ref(false);
 
-onMounted(async () => {
+const loadShipBaseInfo = async () => {
     const res = await getTripList(props.mmsi);
     ship.value = res.data;
-    console.log("111111111111111", res);
+};
+
+const loadRealtimeShipInfo = async () => {
+    if (!props.mmsi || !String(props.selectedTime || '').trim()) {
+        realtimeShip.value = null;
+        return;
+    }
+
+    const res = await getShipInfoByTime(props.selectedTime, props.mmsi);
+    realtimeShip.value = res?.data?.point || null;
+};
+
+onMounted(async () => {
+    await loadShipBaseInfo();
+    await loadRealtimeShipInfo();
 });
 
 const handleShowShipTrack = async () => {
@@ -207,5 +222,15 @@ const handlePredictTrajectory = async () => {
         predictLoading.value = false;
     }
 };
+
+watch(() => props.mmsi, async () => {
+    tripList.value = null;
+    await loadShipBaseInfo();
+    await loadRealtimeShipInfo();
+});
+
+watch(() => props.selectedTime, async () => {
+    await loadRealtimeShipInfo();
+});
 
 </script>

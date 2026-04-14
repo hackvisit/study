@@ -6,7 +6,7 @@
             <el-button :icon="Search" type="primary" @click="handleShipInfo"></el-button>
         </div>
         <el-dialog v-model="shipDialogVisible" title="船舶信息" width="320px" style="position: absolute;  left: 30px; ">
-            <ShipInfo v-if="selectedMmsi" :mmsi="selectedMmsi" />
+            <ShipInfo v-if="selectedMmsi" :mmsi="selectedMmsi" :selected-time="selectedTime" />
         </el-dialog>
     </div>
 
@@ -21,10 +21,11 @@ import ShipInfo from '@/ShipInfo.vue';
 const input = ref('');
 const shipDialogVisible = ref(false);
 const selectedMmsi = ref('');
-
+const selectedTime = ref('');
 const handleSelectShip = (item) => {
     selectedMmsi.value = String(item?.mmsi || '');
     shipDialogVisible.value = !!selectedMmsi.value;
+    selectedTime.value = String(item?.base_date_time || '');
 };
 
 const handleShipInfo = async (query, cb) => {

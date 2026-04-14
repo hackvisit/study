@@ -67,12 +67,12 @@ export function getTripList(mmsi){
   });
 }
 
-export function getShipInfoByTime(timestamp,mmsi){
+export function getShipInfoByTime(timestr,mmsi){
   return request({
     url: '/trips/point-by-time-with-tolerance',
     method: 'get',
     params: {
-      timestamp,
+      timestr,
       mmsi
     }
   });
