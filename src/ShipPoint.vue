@@ -6,7 +6,7 @@
     }
         "></div>
     <div style="position: absolute; top: 20px; left: 30px; ">
-        <SearchShip />
+        <SearchShip :get-current-time="getCurrentClockTimeString" />
     </div>
     <el-dialog style="position: absolute;  left: 30px; " v-model="shipInfoDialogVisible" title="船舶信息" width="360px"
         append-to-body @closed="handleCloseShipInfo">
@@ -57,6 +57,11 @@ provide('shipEntityMan', {
 const handleCloseShipInfo = () => {
     selectedMmsi.value = '';
     selectedClockTime.value = '';
+};
+
+const getCurrentClockTimeString = () => {
+    if (!viewer || !viewer.clock?.currentTime) return '';
+    return JulianDate.toDate(viewer.clock.currentTime).toISOString().slice(0, 19).replace('T', ' ');
 };
 
 // 相机高度低于该值时，切换为“长三角形”船舶符号

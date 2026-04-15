@@ -139,6 +139,7 @@ const handleShowShipTrack = async () => {
 
 const openPredictDialog = () => {
     predictStart.value = props.selectedTime || '';
+    predictEnd.value = props.selectedTime || '';
     predictDialogVisible.value = true;
 };
 

@@ -18,6 +18,13 @@ import { Search } from '@element-plus/icons-vue';
 import { searchShipInfo } from '@/api/ais';
 import ShipInfo from '@/ShipInfo.vue';
 
+const props = defineProps({
+    getCurrentTime: {
+        type: Function,
+        default: null
+    }
+});
+
 const input = ref('');
 const shipDialogVisible = ref(false);
 const selectedMmsi = ref('');
@@ -25,7 +32,11 @@ const selectedTime = ref('');
 const handleSelectShip = (item) => {
     selectedMmsi.value = String(item?.mmsi || '');
     shipDialogVisible.value = !!selectedMmsi.value;
-    selectedTime.value = String(item?.base_date_time || '');
+
+    const currentClockTime = typeof props.getCurrentTime === 'function'
+        ? String(props.getCurrentTime() || '')
+        : '';
+    selectedTime.value = currentClockTime || String(item?.base_date_time || '');
 };
 
 const handleShipInfo = async (query, cb) => {
